@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { parquetQuery } from './parquet.ts';
+import { parquetQuery } from './parquet';
 
 test('parquetQuery executes an unparameterized query', async () => {
     const { rows } = await parquetQuery<{ value: number }>(
