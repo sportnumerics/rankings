@@ -8,9 +8,40 @@ on:
         description: 'Base URL to test (defaults to dev)'
         required: false
         default: 'https://dev.sportnumerics.com'
+      restore_dev_archive:
+        description: 'Restore historical 2025/26 NCAA data to dev before testing'
+        type: boolean
+        default: false
 
 jobs:
+  restore-dev-archive:
+    if: inputs.restore_dev_archive
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: dev
+    concurrency: sportnumerics-dev-archive
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test recovery guards
+        run: python3 -B -m unittest discover -s .github/scripts -p test_dev_archive.py
+
+      - name: Configure dev AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: us-west-2
+          role-to-assume: arn:aws:iam::265978616089:role/rankings-deployment-role-dev
+          role-session-name: RankingsDevArchiveRestore
+
+      - name: Back up dev and restore historical data
+        run: python3 -B .github/scripts/dev_archive.py --run-id "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
   e2e-smoke:
+    needs: restore-dev-archive
+    if: ${{ !cancelled() && (needs.restore-dev-archive.result == 'success' || needs.restore-dev-archive.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
