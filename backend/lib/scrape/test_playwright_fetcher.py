@@ -5,7 +5,7 @@ Unit tests for Playwright fetcher.
 import asyncio
 import unittest
 import os
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from .playwright_fetcher import NcaaRateLimitCircuitOpen, PlaywrightFetcher
 
 
@@ -120,6 +120,63 @@ class TestPlaywrightFetcher(unittest.TestCase):
 
         with self.assertRaises(NcaaRateLimitCircuitOpen):
             fetcher.fetch_multiple(['https://stats.ncaa.org/teams/594020'])
+
+    def test_team_list_access_responses_stop_without_retry(self):
+        url = ('https://stats.ncaa.org/team/inst_team_list'
+               '?academic_year=2026&division=1&sport_code=MLA')
+        cases = [
+            (200, '<html><script id="bm-verify"></script></html>'),
+            (200, '<html><form action="/_sec/verify"></form></html>'),
+            (200, '<html><!-- <table> --><script id="bm-verify"></script></html>'),
+            (403, '<html>Forbidden</html>'),
+            (429, '<html>Try later</html>'),
+        ]
+        for status, html in cases:
+            with self.subTest(status=status, html=html):
+                fetcher = PlaywrightFetcher(min_delay_seconds=0,
+                                            max_attempts=2,
+                                            max_consecutive_blocked_fetches=2)
+                page = fetcher.page = MagicMock()
+                page.url = url + '&private=not-logged'
+                page.goto = AsyncMock(return_value=MagicMock(status=status))
+                page.content = AsyncMock(return_value=html)
+                page.close = AsyncMock()
+                page.wait_for_timeout = AsyncMock()
+                fetcher._new_page = AsyncMock(return_value=page)
+                loop = fetcher._loop = asyncio.new_event_loop()
+                self.addCleanup(loop.close)
+                with self.assertLogs('lib.scrape.playwright_fetcher') as logs:
+                    with self.assertRaisesRegex(RuntimeError, 'blocked or queue-full'):
+                        fetcher.fetch(url)
+
+                page.goto.assert_awaited_once()
+                self.assertEqual(fetcher._consecutive_blocked_fetches, 1)
+                self.assertIsNotNone(fetcher._blocked_until)
+                output = '\n'.join(logs.output)
+                self.assertIn(f'status={status}', output)
+                self.assertIn('destination=team_list', output)
+                self.assertNotIn('not-logged', output)
+
+    def test_team_list_success_returns_html_and_logs_response(self):
+        url = 'https://stats.ncaa.org/team/inst_team_list?academic_year=2026'
+        html = ('<script>const verificationPath = "/_sec/verify";</script>'
+                '<table><tr><td><a href="/teams/123">Air Force</a></td></tr></table>')
+        fetcher = PlaywrightFetcher(min_delay_seconds=0)
+        page = fetcher.page = MagicMock()
+        page.url = 'https://untrusted.example/private-path?private-query=sensitive'
+        page.goto = AsyncMock(return_value=MagicMock(status=200))
+        page.content = AsyncMock(return_value=html)
+        loop = fetcher._loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+
+        with self.assertLogs('lib.scrape.playwright_fetcher') as logs:
+            self.assertEqual(fetcher.fetch(url), html)
+
+        output = '\n'.join(logs.output)
+        self.assertIn('status=200', output)
+        self.assertIn('destination=off_site', output)
+        for private in ('Air Force', 'untrusted.example', 'private-path', 'private-query'):
+            self.assertNotIn(private, output)
 
     def test_navigation_timeout_resets_block_streak(self):
         class FakePage:
