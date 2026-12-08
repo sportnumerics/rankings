@@ -95,7 +95,7 @@ app/
 
 1. User requests page (e.g., `/2025/ncaa1/teams`)
 2. Next.js server-side component runs
-3. `server/source.ts` fetches JSON from S3
+3. `server/source.ts` fetches JSON from S3. Navigation and the S3 health probe read the small `data/seasons.json` manifest instead of listing the bucket. Division definitions stay in the app.
 4. Data parsed and rendered to HTML
 5. HTML sent to client (fast first paint)
 6. CloudFront caches response (subsequent requests instant)
@@ -119,6 +119,8 @@ GitHub Actions handles deployment:
 3. Invalidate CloudFront cache
 
 See `../.github/workflows/deploy-frontend.yml` for details.
+
+The backend refreshes `seasons.json` after a successful data sync. Before the frontend builds, its deploy script creates the manifest from the existing dataset if missing, without overwriting a manifest already published by the backend. This does not require a fresh scrape. For local `DATA_PATH` fixtures, add `seasons.json` to the data root as a JSON array of the season strings present, for example `["2026","2025"]`.
 
 ---
 

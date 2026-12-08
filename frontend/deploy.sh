@@ -4,12 +4,14 @@ set -e
 
 environment=${1:-dev}
 
-npm install
-
 export DATA_BUCKET="sportnumerics-rankings-bucket-$environment"
 export GIT_SHA="$(git rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
 export BUILD_TIME="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 
+# Seed the manifest from existing data before the first frontend build/deploy.
+python3 ../backend/lib/sync/season_manifest.py --bootstrap "s3://$DATA_BUCKET/${DATA_BUCKET_PREFIX:-data}"
+
+npm install
 npm run build
 
 cp run.sh .next/standalone
