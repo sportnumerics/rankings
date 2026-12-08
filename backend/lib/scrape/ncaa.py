@@ -29,7 +29,10 @@ class Ncaa(Scraper):
     def convert_team_list_html(self, html: str, year: str,
                                location: Location) -> Iterator[Team]:
         soup = BeautifulSoup(html, 'html.parser')
-        team_links = soup.table.find_all('a')
+        table = soup.table
+        if table is None:
+            raise ValueError('NCAA team list response has no table')
+        team_links = table.find_all('a')
         params = {k: v for (k, v) in parse_qsl(urlparse(location.url).query)}
         sport = SPORT_MAP[params['sport_code']]
         for link in team_links:

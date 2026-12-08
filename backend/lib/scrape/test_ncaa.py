@@ -1,7 +1,7 @@
 import unittest
 import tempfile
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from ..shared.types import GameResult, GameStatLine, Location, PlayerSummary, ScheduleGame, ScheduleGameResult, Team, TeamSummary, TeamDetail
 from ..shared import shared
@@ -57,6 +57,19 @@ class TestScrape(unittest.TestCase):
 
             self.assertFalse(
                 Path(out_dir, '2026', 'ncaa-teams.json').exists())
+
+    def test_ncaa_team_list_without_table_fails_without_writing(self):
+        with tempfile.TemporaryDirectory() as out_dir:
+            runner = ScrapeRunner(source='ncaa', year='2026', out_dir=out_dir)
+            runner.scraper = ncaa.Ncaa(['MLA'], ['1'])
+            runner.fetch = lambda location: '<html><body>Unexpected page</body></html>'
+
+            with self.assertLogs('Ncaa', level='ERROR') as logs, patch('traceback.print_exception'):
+                with self.assertRaisesRegex(RuntimeError, 'Unable to convert NCAA team list'):
+                    runner.scrape_and_write_team_lists()
+
+            self.assertIn('NCAA team list response has no table', '\n'.join(logs.output))
+            self.assertFalse(Path(out_dir, '2026').exists())
 
     def test_ncaa_schedule_fetch_failure_aborts_without_writing(self):
         with tempfile.TemporaryDirectory() as out_dir:

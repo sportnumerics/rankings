@@ -12,7 +12,9 @@ import os
 import random
 import time
 from typing import Optional
+from urllib.parse import urlsplit
 
+from bs4 import BeautifulSoup
 from playwright.async_api import Browser, Page, async_playwright
 
 logger = logging.getLogger(__name__)
@@ -31,12 +33,16 @@ class PlaywrightFetcher:
     """
 
     BLOCK_INDICATORS = (
-        'Access Denied',
         'access denied',
         'queue full',
         'under heavy load',
         'too many people are accessing this website',
     )
+    AKAMAI_CHALLENGE_INDICATORS = (
+        'bm-verify',
+        '/_sec/verify',
+    )
+    BLOCK_STATUSES = (403, 429)
     CLOSED_TARGET_INDICATORS = (
         'target page, context or browser has been closed',
         'browser has been closed',
@@ -152,7 +158,9 @@ class PlaywrightFetcher:
 
     def _is_blocked_or_busy_html(self, html: str) -> bool:
         lowered = html.lower()
-        return any(indicator.lower() in lowered for indicator in self.BLOCK_INDICATORS)
+        return (any(indicator in lowered for indicator in self.BLOCK_INDICATORS)
+                or (any(indicator in lowered for indicator in self.AKAMAI_CHALLENGE_INDICATORS)
+                    and BeautifulSoup(html, 'html.parser').table is None))
 
     def _is_closed_target_error(self, error: Exception) -> bool:
         text = str(error).lower()
@@ -202,6 +210,7 @@ class PlaywrightFetcher:
             raise RuntimeError("Fetcher not initialized. Use 'with' context manager.")
         
         logger.debug(f"Fetching: {url}")
+        is_team_list = urlsplit(url).path == '/team/inst_team_list'
         start = time.time()
         self._wait_before_fetch()
         
@@ -210,6 +219,7 @@ class PlaywrightFetcher:
 
             for attempt in range(1, self.max_attempts + 1):
                 current_page = self.page
+                is_blocked_response = False
                 try:
                     if not current_page:
                         await self._relaunch_browser()
@@ -221,24 +231,34 @@ class PlaywrightFetcher:
                     if status != 200:
                         logger.warning(f"Non-200 status: {status} for {url} (attempt {attempt}/{self.max_attempts})")
 
-                    html = await current_page.content()
-
-                    blocked_or_busy = self._is_blocked_or_busy_html(html)
-                    if status == 200 and not blocked_or_busy:
+                    blocked_by_status = status in self.BLOCK_STATUSES
+                    html = '' if blocked_by_status else await current_page.content()
+                    is_blocked_response = blocked_by_status or self._is_blocked_or_busy_html(html)
+                    if is_team_list:
+                        final_url = urlsplit(current_page.url)
+                        destination = 'off_site'
+                        if (final_url.scheme in ('http', 'https')
+                                and final_url.hostname == 'stats.ncaa.org'):
+                            destination = ('team_list' if final_url.path == '/team/inst_team_list'
+                                           else 'other_ncaa_page')
+                        logger.info('NCAA team list response: status=%s destination=%s '
+                                    'blocked_or_busy=%s html_chars=%s',
+                                    status, destination, is_blocked_response,
+                                    None if blocked_by_status else len(html))
+                    if status == 200 and not is_blocked_response:
                         self._record_successful_fetch()
                         return html, status
 
-                    if blocked_or_busy:
-                        reason = 'blocked or queue-full html'
+                    if is_blocked_response:
+                        reason = (f'blocked or queue-full response (HTTP {status})'
+                                  if blocked_by_status else 'blocked or queue-full html')
                         self._record_blocked_fetch_failure()
                     else:
-                        self._record_non_blocked_fetch_failure()
                         reason = f'unexpected status {status}'
-                    raise Exception(f"Transient NCAA fetch failure for {url}: {reason}")
+                    raise RuntimeError(f"NCAA fetch failed for {url}: {reason}")
                 except NcaaRateLimitCircuitOpen:
                     raise
                 except Exception as e:
-                    is_blocked_response = 'blocked or queue-full html' in str(e).lower()
                     if not is_blocked_response:
                         self._record_non_blocked_fetch_failure()
                     last_error = e
