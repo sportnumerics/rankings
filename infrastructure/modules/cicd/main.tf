@@ -166,6 +166,7 @@ resource "aws_iam_role" "deployment_role_dev" {
 resource "aws_iam_role" "backtest_read" {
   name                 = "rankings-backtest-read-role"
   permissions_boundary = aws_iam_policy.permissions_boundary.arn
+  managed_policy_arns  = [aws_iam_policy.backtest_read.arn]
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -182,9 +183,10 @@ resource "aws_iam_role" "backtest_read" {
   })
 }
 
-resource "aws_iam_role_policy" "backtest_read" {
-  name = "read-published-game-data"
-  role = aws_iam_role.backtest_read.id
+# Use a managed policy so the production deployment role can refresh it with its
+# existing managed-policy read permissions after an operator provisions it.
+resource "aws_iam_policy" "backtest_read" {
+  name = "rankings-backtest-read-policy"
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [

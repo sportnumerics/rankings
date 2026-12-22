@@ -2,7 +2,7 @@ name: PR Validation
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -42,6 +42,26 @@ jobs:
               - 'backend/lib/predict/**'
               - 'backend/scripts/backtest_baseline.py'
               - '.github/workflows/pr-validation.yml'
+
+  # Validate the shared IAM module through its owning root, without AWS access.
+  terraform-validation:
+    name: Terraform Infrastructure Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: detect-changes
+    if: needs.detect-changes.outputs.infrastructure == 'true'
+    defaults:
+      run:
+        working-directory: infrastructure/environments/prod
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.10.5'
+      - run: terraform init -backend=false -input=false -lockfile=readonly
+      - run: terraform validate -no-color
 
   # Run backend unit tests
   backend-unit-tests:
