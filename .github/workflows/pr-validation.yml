@@ -60,7 +60,9 @@ jobs:
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: '1.10.5'
-      - run: terraform init -backend=false -input=false -lockfile=readonly
+      # Retain the locked version, allowing init to record its Linux package hash
+      # in this disposable checkout before validate loads the unpacked provider.
+      - run: terraform init -backend=false -input=false
       - run: terraform validate -no-color
 
   # Run backend unit tests
