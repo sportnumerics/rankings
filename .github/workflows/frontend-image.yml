@@ -1,0 +1,37 @@
+name: Frontend Image Validation
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/frontend-image.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  standalone-image:
+    name: Frontend Standalone Image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the production Dockerfile
+        run: docker build --tag rankings-frontend-ci frontend
+      - name: Smoke test the standalone server and DuckDB
+        shell: bash
+        run: |
+          docker run --detach --network none --name rankings-frontend-ci rankings-frontend-ci
+          trap 'docker logs rankings-frontend-ci; docker rm -f rankings-frontend-ci' EXIT
+          for attempt in {1..30}; do
+            if docker exec rankings-frontend-ci node -e 'fetch("http://127.0.0.1:3000/api/health", {signal: AbortSignal.timeout(2000)}).then(async r => { if (!r.ok || (await r.json()).ok !== true) process.exitCode = 1; }).catch(() => { process.exitCode = 1; });'; then
+              docker exec rankings-frontend-ci node -e 'const db = new (require("duckdb").Database)(":memory:"); db.all("SELECT 1 AS value", (err, rows) => { if (err || rows?.[0]?.value !== 1) { console.error(err || rows); process.exitCode = 1; } db.close(); });'
+              exit 0
+            fi
+            sleep 1
+          done
+          echo 'Standalone frontend did not become healthy' >&2
+          exit 1
