@@ -146,12 +146,7 @@ resource "aws_iam_role" "deployment_role_dev" {
         Condition = {
           StringEquals : {
             "token.actions.githubusercontent.com:aud" : "sts.amazonaws.com"
-          }
-          StringLike : {
-            "token.actions.githubusercontent.com:sub" : [
-              "repo:sportnumerics/rankings:environment:dev",
-              "repo:sportnumerics/rankings:pull_request"
-            ]
+            "token.actions.githubusercontent.com:sub" : "repo:sportnumerics/rankings:environment:dev"
           }
         }
       }
@@ -165,6 +160,58 @@ resource "aws_iam_role" "deployment_role_dev" {
     App   = "rankings"
     Stage = "dev"
   }
+}
+
+# PR backtests only need to read the published game data, not deploy services.
+resource "aws_iam_role" "backtest_read" {
+  name                 = "rankings-backtest-read-role"
+  permissions_boundary = aws_iam_policy.permissions_boundary.arn
+  managed_policy_arns  = [aws_iam_policy.backtest_read.arn]
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Federated = local.oidc_provider_arn }
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Condition = {
+        StringEquals = {
+          "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+          "token.actions.githubusercontent.com:sub" = "repo:sportnumerics/rankings:pull_request"
+        }
+      }
+    }]
+  })
+}
+
+# Use a managed policy so the production deployment role can refresh it with its
+# existing managed-policy read permissions after an operator provisions it.
+resource "aws_iam_policy" "backtest_read" {
+  name = "rankings-backtest-read-policy"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = "arn:aws:s3:::sportnumerics-rankings-bucket-prod"
+        Condition = {
+          StringLike = {
+            "s3:prefix" = ["data/2024/games.json", "data/2024/games/*", "data/2025/games.json", "data/2025/games/*"]
+          }
+        }
+      },
+      {
+        Effect = "Allow"
+        Action = "s3:GetObject"
+        Resource = [
+          "arn:aws:s3:::sportnumerics-rankings-bucket-prod/data/2024/games.json",
+          "arn:aws:s3:::sportnumerics-rankings-bucket-prod/data/2024/games/*",
+          "arn:aws:s3:::sportnumerics-rankings-bucket-prod/data/2025/games.json",
+          "arn:aws:s3:::sportnumerics-rankings-bucket-prod/data/2025/games/*"
+        ]
+      }
+    ]
+  })
 }
 
 resource "aws_iam_policy" "deployment_role_dev" {
