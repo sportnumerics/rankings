@@ -12,7 +12,8 @@ function bad(message: string, status = 400) {
     return Response.json({ error: message }, { status });
 }
 
-export async function GET(request: NextRequest, { params: { year } }: { params: { year: string } }) {
+export async function GET(request: NextRequest, { params }: { params: Promise<{ year: string }> }) {
+    const { year } = await params;
     const team = request.nextUrl.searchParams.get('team');
     const player = request.nextUrl.searchParams.get('player');
     const game = request.nextUrl.searchParams.get('game');

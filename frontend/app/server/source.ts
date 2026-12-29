@@ -71,7 +71,11 @@ function getSource(): Source {
     }
 }
 
-const origin = getSource();
-const source: Source = { get: cache((key: string) => origin.get(key)) };
+// Route modules can be imported during a credential-free production build.
+// Resolve the configured source on the first actual data read instead.
+let origin: Source | undefined;
+const source: Source = {
+    get: cache(async (key: string) => (origin ??= getSource()).get(key)),
+};
 
 export default source;

@@ -9,7 +9,9 @@ import LastUpdated from '@/app/components/LastModified';
 import { dataModeFromSearch } from '@/app/server/parquet';
 import DataModeFooter from '@/app/components/DataModeFooter';
 
-export default async function Page({ params, searchParams }: { params: HasDivision, searchParams?: Record<string, string | string[] | undefined> }) {
+export default async function Page({ params: routeParams, searchParams: routeSearchParams }: { params: Promise<HasDivision>, searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+    const params = await routeParams;
+    const searchParams = await routeSearchParams;
     const mode = dataModeFromSearch(searchParams);
     const [{ body: teams, lastModified, debug }, div] = await Promise.all([
         getRankedTeams({ ...params, mode }),

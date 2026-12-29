@@ -9,6 +9,9 @@ import classNames from 'classnames';
 
 const inter = Fira_Code({ subsets: ['latin'] })
 
+// The layout reads runtime data and must not prerender it into the image.
+export const dynamic = 'force-dynamic';
+
 export const metadata = {
   title: 'Sportnumerics',
   description: 'NCAA and MCLA Lacrosse Computer Ratings',

@@ -21,7 +21,9 @@ interface Params {
     team: string;
 }
 
-export default async function Page({ params, searchParams }: { params: Params, searchParams?: Record<string, string | string[] | undefined> }) {
+export default async function Page({ params: routeParams, searchParams: routeSearchParams }: { params: Promise<Params>, searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+    const params = await routeParams;
+    const searchParams = await routeSearchParams;
     const mode = dataModeFromSearch(searchParams);
     let schedule;
     let lastModified;
